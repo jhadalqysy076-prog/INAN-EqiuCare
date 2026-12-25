@@ -16,6 +16,6 @@
     "node": ">=18"
   },
   "allowScripts": {
-''    "better-sqlite3@12.4.6": true
+    "better-sqlite3@12.4.6": true
   }
 }
