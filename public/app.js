@@ -1424,10 +1424,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   api('GET', '/api/auth/config').then((config) => {
     $('#googleLogin').hidden = !config.googleEnabled;
-    $('#googleUnavailable').hidden = Boolean(config.googleEnabled);
   }).catch((error) => {
     $('#googleLogin').hidden = true;
-    $('#googleUnavailable').hidden = false;
     console.error('Unable to load Google sign-in configuration:', error);
   });
   const googleAuthError = new URLSearchParams(window.location.search).get('authError') === 'google';
