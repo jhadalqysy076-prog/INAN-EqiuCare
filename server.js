@@ -1289,6 +1289,33 @@ app.get('/api/my/bookings/options', requirePermission('member.bookings'), (req, 
   });
 });
 
+app.post('/api/my/horses', requirePermission('member.bookings'), (req, res) => {
+  try {
+    const memberId = req.user.member_id;
+    if (!memberId || !isMemberUser(req.user)) throw new Error('A member account is required to add a horse');
+    const name = String(req.body.name || '').trim();
+    const breed = String(req.body.breed || '').trim();
+    const gender = String(req.body.gender || '').trim();
+    const birthDate = String(req.body.birth_date || '').trim() || null;
+    if (!name || !breed) throw new Error('Horse name and breed are required');
+    if (name.length > 100 || breed.length > 100) throw new Error('Horse name and breed must be 100 characters or fewer');
+    if (gender && !['Male', 'Female'].includes(gender)) throw new Error('Choose a valid horse gender');
+    if (birthDate) {
+      const parsedBirthDate = new Date(`${birthDate}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || Number.isNaN(parsedBirthDate.getTime()) || parsedBirthDate.toISOString().slice(0, 10) !== birthDate) {
+        throw new Error('Enter a valid horse birth date');
+      }
+    }
+    const horseCode = `MEM-${memberId}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const result = db.prepare(`INSERT INTO horse
+      (horse_code, name, birth_date, breed, gender, owner_member_id, status, health_status, race_readiness, description)
+      VALUES (?, ?, ?, ?, ?, ?, 'Active', 'Under Observation', 'Training', 'Member-submitted horse; pending club health and race-readiness review.')`)
+      .run(horseCode, name, birthDate, breed, gender || null, memberId);
+    audit(req.user, 'create', 'member-horse', result.lastInsertRowid, { horse_code: horseCode });
+    res.status(201).json({ id: Number(result.lastInsertRowid), race_readiness: 'Training' });
+  } catch (error) { bad(res, error); }
+});
+
 app.get('/api/my/bookings', requirePermission('member.bookings'), (req, res) => {
   if (!req.user.member_id) return res.status(403).json({ error: 'A member account is required' });
   res.json(db.prepare(`SELECT b.booking_id, b.booking_code, b.booking_type, b.service_plan, b.booking_datetime, b.duration_min,
@@ -1490,6 +1517,22 @@ function memberEventKind(kind) {
   if (kind === 'event') return "event_type NOT IN ('Race','Competition')";
   throw new Error('Choose either event or race registration');
 }
+
+app.get('/api/booking-registrations', requirePermission('bookings.read'), (_req, res) => {
+  res.json(db.prepare(`SELECT r.registration_id, r.event_id, r.member_id, r.horse_id, r.rider_name,
+    r.registration_status, r.registered_at, e.event_name, e.event_type,
+    COALESCE(e.start_at, e.event_date) AS event_start, l.zone_name,
+    m.name AS member_name, h.name AS horse_name, h.breed,
+    (SELECT p.amount FROM payment p WHERE p.event_id = e.event_id AND p.member_id = r.member_id
+      AND p.notes = 'Event registration #' || r.registration_id ORDER BY p.payment_id DESC LIMIT 1) AS fee,
+    (SELECT p.payment_status FROM payment p WHERE p.event_id = e.event_id AND p.member_id = r.member_id
+      AND p.notes = 'Event registration #' || r.registration_id ORDER BY p.payment_id DESC LIMIT 1) AS payment_status
+    FROM event_registration r JOIN event e ON e.event_id = r.event_id
+    LEFT JOIN member m ON m.member_id = r.member_id
+    LEFT JOIN horse h ON h.horse_id = r.horse_id
+    LEFT JOIN location l ON l.location_id = e.location_id
+    ORDER BY r.registered_at DESC, r.registration_id DESC`).all());
+});
 
 app.get('/api/my/event-bookings/options', requirePermission('member.bookings'), (req, res) => {
   try {
